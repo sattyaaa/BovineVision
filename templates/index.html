@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Breed Identification — Prototype</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body { background: #f8fafc; }
+    .card { border-radius: 12px; }
+    .prediction-badge { min-width: 70px; }
+    .thumb { max-height: 260px; object-fit: contain; }
+  </style>
+</head>
+<body>
+  <nav class="navbar navbar-expand-lg navbar-dark bg-dark shadow-sm" >
+    <div class="container">
+      <a class="navbar-brand fw-bold" href="#">Breed Scan • Prototype</a>
+      <button class="btn btn-outline-light" id="open-db">Breed DB</button>
+    </div>
+  </nav>
+
+  <main class="container py-5">
+    <div class="row g-4">
+      <div class="col-lg-5">
+        <div class="card p-4 shadow-sm">
+          <h5 class="mb-3">Upload Image</h5>
+          <form id="uploadForm">
+            <div class="mb-3">
+              <input class="form-control" type="file" id="fileInput" accept="image/*" required>
+            </div>
+            <div class="mb-3 text-center">
+              <img id="preview" class="img-fluid rounded thumb shadow-sm" alt="Preview image" style="display:none;">
+            </div>
+            <div class="d-grid gap-2">
+              <button id="predictBtn" class="btn btn-secondary" type="submit">Predict Breed</button>
+            </div>
+          </form>
+          <hr>
+          <div>
+            <h6>Real-time assistance</h6>
+            <p class="small text-muted">Field-level workers will get suggested breeds and quick breed info to confirm at registration.</p>
+          </div>
+        </div>
+
+        <div class="card p-3 mt-3 shadow-sm">
+          <h6 class="mb-2">Report / Feedback</h6>
+          <form id="feedbackForm">
+            <div class="mb-2">
+              <select id="feedbackCorrectBreed" class="form-select">
+                <option value="" selected>Did the model misclassify? Select correct breed (optional)</option>
+                <option>Guernsey</option>
+                <option>Holstein Friesian</option>
+                <option>Jaffarabadi</option>
+                <option>Jersey</option>
+                <option>Nagori</option>
+                <option>Nagpuri</option>
+                <option>Sahiwal</option>
+              </select>
+            </div>
+            <div class="mb-2">
+              <textarea id="feedbackNotes" class="form-control" rows="2" placeholder="Additional notes (lighting, angle, issues)..."></textarea>
+            </div>
+            <div class="d-grid">
+              <button id="sendFeedback" class="btn btn-outline-secondary" type="button">Send Feedback</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="col-lg-7">
+        <div class="card p-4 shadow-sm">
+          <h5 class="mb-3">Prediction Results</h5>
+          <div id="resultsEmpty" class="text-muted">No prediction yet. Upload an image and click <strong>Predict Breed</strong>.</div>
+          <div id="results" style="display:none;">
+            <div class="d-flex align-items-center gap-3">
+              <img id="resultThumb" class="rounded shadow-sm" style="width:160px; height:120px; object-fit:cover;">
+              <div>
+                <h4 id="topBreed" class="mb-1"></h4>
+                <div class="mb-2"><small id="confidence" class="text-muted"></small></div>
+                <div id="topBadges" class="mb-2"></div>
+                <div>
+                  <button id="confirmBtn" class="btn btn-success btn-sm me-2">Confirm</button>
+                  <button id="correctBtn" class="btn btn-outline-secondary btn-sm">Correct</button>
+                </div>
+              </div>
+            </div>
+            <hr>
+            <h6 class="mb-2">Top Predictions</h6>
+            <ul id="topList" class="list-group mb-3"></ul>
+            <h6 class="mb-2">Breed Info (quick)</h6>
+            <div id="breedInfo" class="p-3 border rounded bg-white"></div>
+            <div class="mt-3 small text-muted">Context adaptability: system designed to handle varied lighting/angles — feedback helps improve model.</div>
+          </div>
+        </div>
+
+        <div class="card p-4 shadow-sm mt-4">
+            <h5 class="mb-3">Currently Supported Breeds</h5>
+            <div id="supportedBreedsList" class="d-flex flex-wrap gap-2">
+                </div>
+        </div>
+        </div>
+    </div>
+  </main>
+
+  <div class="modal fade" id="dbModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Breed Database</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="table-responsive">
+                    <table class="table table-hover table-sm small">
+                        <thead id="breedTableHeader"></thead>
+                        <tbody id="breedTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    // Elements
+    const fileInput = document.getElementById('fileInput');
+    const preview = document.getElementById('preview');
+    const uploadForm = document.getElementById('uploadForm');
+    const predictBtn = document.getElementById('predictBtn');
+    const results = document.getElementById('results');
+    const resultsEmpty = document.getElementById('resultsEmpty');
+    const resultThumb = document.getElementById('resultThumb');
+    const topBreed = document.getElementById('topBreed');
+    const confidence = document.getElementById('confidence');
+    const topList = document.getElementById('topList');
+    const breedInfo = document.getElementById('breedInfo');
+    const openDb = document.getElementById('open-db');
+
+    // Modal
+    const dbModal = new bootstrap.Modal(document.getElementById('dbModal'));
+
+    // Preview image on selection
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      preview.src = url;
+      preview.style.display = 'block';
+    });
+
+    // Load Breed DB into modal dynamically
+    async function loadBreedDB() {
+      try {
+        const res = await fetch("/api/breeds");
+        const data = await res.json();
+        
+        const thead = document.querySelector("#breedTableHeader");
+        const tbody = document.querySelector("#breedTableBody");
+        thead.innerHTML = "";
+        tbody.innerHTML = "";
+
+        if (data.length === 0) return;
+
+        // Create table headers dynamically from the keys of the first object
+        const headers = Object.keys(data[0]);
+        const headerRow = document.createElement('tr');
+        headers.forEach(headerText => {
+          const th = document.createElement('th');
+          th.textContent = headerText;
+          headerRow.appendChild(th);
+        });
+        thead.appendChild(headerRow);
+
+        // Create table rows dynamically
+        data.forEach(b => {
+          const row = document.createElement('tr');
+          headers.forEach(header => {
+            const cell = document.createElement('td');
+            cell.textContent = b[header] || '';
+            row.appendChild(cell);
+          });
+          tbody.appendChild(row);
+        });
+      } catch (err) {
+        console.error("Failed to load breed DB:", err);
+        document.querySelector("#breedTableBody").innerHTML = `<tr><td colspan="100%">Error loading data.</td></tr>`;
+      }
+    }
+
+    openDb.addEventListener("click", () => {
+      loadBreedDB();
+      dbModal.show();
+    });
+
+    // Fetch breed info dynamically
+    async function showBreedInfo(breed) {
+      try {
+        const res = await fetch(`/api/breed/${encodeURIComponent(breed)}`);
+        if (!res.ok) throw new Error("Breed info not found");
+        
+        const b = await res.json();
+        
+        breedInfo.innerHTML = `
+          <strong>${b.Breed || 'N/A'}</strong> (${b.Type || 'N/A'}, ${b.Origin || 'N/A'})<br>
+          <em>${b["Key Features"] || 'No key features available.'}</em><br>
+          <small>
+          Color: ${b["Color Pattern"] || 'N/A'}, Horn: ${b["Horn Type"] || 'N/A'}<br>
+          Milk Yield: ${b["Milk Yield (L/day)"] || 'N/A'} L/day<br>
+          Notes: ${b.Notes || 'N/A'}
+          </small>
+        `;
+      } catch (err) {
+        console.error(err);
+        breedInfo.textContent = "No quick info available for this breed.";
+      }
+    }
+
+    // Handle form submit -> predict
+    uploadForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const file = fileInput.files[0];
+      if (!file) return alert('Please select an image.');
+
+      predictBtn.disabled = true;
+      predictBtn.textContent = 'Predicting...';
+
+      const fd = new FormData();
+      fd.append('file', file);
+
+      try {
+        const res = await fetch('/api/predict', { method: 'POST', body: fd });
+        if (!res.ok) throw new Error('Network response not ok');
+        const data = await res.json();
+        resultThumb.src = preview.src || '';
+        processPrediction(data);
+      } catch (err) {
+        alert("Prediction failed. Please check the backend server.");
+        console.error('Predict API failed.', err);
+      } finally {
+        predictBtn.disabled = false;
+        predictBtn.textContent = 'Predict Breed';
+      }
+    });
+
+    function processPrediction(data) {
+      const preds = data.predictions || [];
+      if (preds.length === 0) {
+        resultsEmpty.textContent = 'Model returned no predictions.';
+        return;
+      }
+      const top = preds[0];
+      resultsEmpty.style.display = 'none';
+      results.style.display = 'block';
+      topBreed.textContent = top.breed;
+      confidence.textContent = `Confidence: ${(top.confidence * 100).toFixed(1)}%`;
+      topList.innerHTML = '';
+      preds.forEach((p, i) => {
+        const li = document.createElement('li');
+        li.className = 'list-group-item d-flex justify-content-between align-items-center';
+        li.innerHTML = `<div>${i+1}. <strong>${p.breed}</strong></div><span class="badge bg-secondary rounded-pill prediction-badge">${(p.confidence*100).toFixed(1)}%</span>`;
+        topList.appendChild(li);
+      });
+      showBreedInfo(top.breed);
+    }
+    
+    // --- NEW: Load supported breeds on page load ---
+    document.addEventListener('DOMContentLoaded', () => {
+        const supportedBreedsContainer = document.getElementById('supportedBreedsList');
+        const feedbackSelect = document.getElementById('feedbackCorrectBreed');
+        
+        if (supportedBreedsContainer && feedbackSelect) {
+            const breeds = [];
+            // Start from option 1 to skip the placeholder
+            for (let i = 1; i < feedbackSelect.options.length; i++) {
+                breeds.push(feedbackSelect.options[i].value);
+            }
+            
+            // Sort alphabetically and create a badge for each breed
+            breeds.sort().forEach(breedName => {
+                const badge = document.createElement('span');
+                badge.className = 'badge bg-light text-dark border';
+                badge.textContent = breedName;
+                supportedBreedsContainer.appendChild(badge);
+            });
+        }
+    });
+
+    // --- OTHER EVENT LISTENERS (UNCHANGED) ---
+    document.getElementById('sendFeedback').addEventListener('click', async () => {
+        const correctBreed = document.getElementById('feedbackCorrectBreed').value;
+        const notes = document.getElementById('feedbackNotes').value;
+        if (!correctBreed && !notes) return alert('Please select a breed or add notes for feedback.');
+        alert('Thank you — feedback submitted (prototype).');
+    });
+    document.getElementById('confirmBtn').addEventListener('click', () => {
+        alert('Confirmed. This helps improve model accuracy in production.');
+    });
+    document.getElementById('correctBtn').addEventListener('click', () => {
+        document.querySelector('.card.p-3.mt-3.shadow-sm').scrollIntoView({ behavior: 'smooth' });
+        document.getElementById('feedbackCorrectBreed').focus();
+    });
+  </script>
+</body>
+</html>

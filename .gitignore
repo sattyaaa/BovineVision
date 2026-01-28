@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Virtual environment
+venv/
+env/
+
+# User-uploaded files
+/static/uploads/*
+!/static/uploads/.gitkeep
+
+# IDE / Editor specific
+.vscode/
+.idea/

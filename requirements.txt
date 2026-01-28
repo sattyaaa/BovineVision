@@ -1,0 +1,8 @@
+Flask
+numpy
+tensorflow
+werkzeug
+pandas
+gunicorn
+
+
